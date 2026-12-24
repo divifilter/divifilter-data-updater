@@ -80,7 +80,7 @@ Coverage report:
 coverage report
 ```
 
-Supported Python versions: 3.12, 3.13, 3.14
+Supported Python versions: 3.12, 3.13, 3.14, 3.15
 
 ## Related Projects
 

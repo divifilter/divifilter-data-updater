@@ -22,11 +22,11 @@ multitasking==0.0.13
 numpy==2.5.5
 openpyxl==3.1.5
 pandas==3.1.2
-parse_it==2025.9.14.13.29
-peewee==4.5.3
-platformdirs==4.15.1
+parse_it==2026.12.24.14.59
+peewee==4.5.4
+platformdirs==4.16.0
 propcache==0.5.4
-protobuf==7.37.0
+protobuf==7.37.1
 pycparser==3.12
 pyhcl==0.4.5
 PyMySQL==1.2.4
@@ -37,7 +37,7 @@ PyYAML==6.0.5
 requests==2.34.2
 retrying==1.4.2
 six==1.17.0
-soupsieve==4.1.5
+soupsieve==4.1.6
 SQLAlchemy==2.1.10
 tenacity==9.2.1
 toml==0.10.2
@@ -48,6 +48,4 @@ urllib3==2.8.1
 websockets==17.4
 xmltodict==1.1.1
 yarl==1.25.1
-# Held at 1.6.0: from 1.7.0 a rate-limited (429) crumb fetch is swallowed and .info comes back empty instead of
-# raising YFRateLimitError, so the @retry in yahoo_finance.py never fires and prices silently stop updating.
-yfinance==1.6.0
+yfinance==1.9.0

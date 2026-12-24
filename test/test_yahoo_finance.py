@@ -106,6 +106,39 @@ class TestYahooFinance(unittest.TestCase):
         _, reply = get_yahoo_finance_data_for_tickers_tuple(("PG",))
         self.assertEqual(reply["PG"]["Payout Ratio"], 65.23)
 
+    @patch('retrying.time.sleep')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Ticker')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Tickers')
+    def test_empty_info_retries_when_rate_limited(self, mock_tickers, mock_ticker, _mock_sleep):
+        # First attempt: every .info is empty, canary included. Second attempt: Yahoo answers again.
+        good_info = {
+            'currentPrice': 10.0,
+            'fiftyTwoWeekLow': 5.0,
+            'fiftyTwoWeekHigh': 15.0,
+            'priceToBook': 1.0,
+            'payoutRatio': 0.5,
+        }
+        mock_ticker.return_value.info = {}
+        mock_tickers.side_effect = [
+            MagicMock(tickers={'PG': MagicMock(info={})}),
+            MagicMock(tickers={'PG': MagicMock(info=good_info)}),
+        ]
+
+        _, reply = get_yahoo_finance_data_for_tickers_tuple(("PG",))
+        self.assertEqual(mock_tickers.call_count, 2)
+        self.assertEqual(reply["PG"]["Price"], 10.0)
+
+    @patch('divifilter_data_updater.yahoo_finance.yf.Ticker')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Tickers')
+    def test_unknown_ticker_does_not_retry(self, mock_tickers, mock_ticker):
+        # The ticker has no data but the canary does, so this isn't rate limiting
+        mock_ticker.side_effect = lambda t: MagicMock(info={'currentPrice': 200.0} if t == "AAPL" else {})
+        mock_tickers.return_value.tickers = {'NOPE': MagicMock(info={})}
+
+        _, reply = get_yahoo_finance_data_for_tickers_tuple(("NOPE",))
+        self.assertEqual(mock_tickers.call_count, 1)
+        self.assertEqual(reply, {"NOPE": {}})
+
     def test_disable_yahoo_logs(self):
         # Test that disable_yahoo_logs doesn't raise an error
         disable_yahoo_logs()

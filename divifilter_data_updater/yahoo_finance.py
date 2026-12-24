@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import yfinance as yf
 from retrying import retry
+from yfinance.exceptions import YFRateLimitError
 from datetime import datetime, timezone
 import requests
 import logging
@@ -10,6 +11,17 @@ from divifilter_data_updater.helper_functions import clean_numeric_value
 
 logger = logging.getLogger(__name__)
 
+# A ticker Yahoo always has data for, used to tell "no data for this ticker" from "Yahoo is refusing us"
+CANARY_TICKER = "AAPL"
+
+
+def _raise_if_rate_limited():
+    """
+    yfinance 1.7+ hides a rate-limited (429) crumb fetch and returns an empty .info instead of raising, so if even the
+    canary ticker has no price raise the error ourselves to trigger the retry
+    """
+    if not (yf.Ticker(CANARY_TICKER).info or {}).get("currentPrice"):
+        raise YFRateLimitError()
 
 
 @retry(wait_exponential_multiplier=1000, wait_exponential_max=10000, stop_max_attempt_number=10)
@@ -67,6 +79,9 @@ def get_yahoo_finance_data_for_tickers_tuple(tickers_tuple: tuple) -> tuple[date
                     except (ValueError, TypeError):
                         pass
                 filtered_radar_dict[stock_ticker][wanted_stock_key] = clean_numeric_value(raw_value)
+
+        if not filtered_radar_dict[stock_ticker]:
+            _raise_if_rate_limited()
     yahoo_finance_query_date_time = datetime.now(timezone.utc)
     return yahoo_finance_query_date_time, filtered_radar_dict
 
