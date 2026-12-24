@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 from divifilter_data_updater import divifilter_data_updater_runner as runner
+from divifilter_data_updater.drip_investing_scraper import ScrapeResult
 
 RUNNER = 'divifilter_data_updater.divifilter_data_updater_runner'
 
@@ -68,7 +69,7 @@ class TestLoopLifecycle(unittest.TestCase):
             setattr(self, name.split('.')[0], patcher.start())
             self.addCleanup(patcher.stop)
         self.read_configurations.return_value = dict(CONFIG)
-        self.DripInvestingScraper.return_value.scrape_all_data.return_value = []
+        self.DripInvestingScraper.return_value.scrape_all_data.return_value = ScrapeResult([], [], [])
         # the delay between cycles is where a shutdown request normally arrives
         self.random_delay.side_effect = lambda *_args, **_kwargs: runner._request_shutdown(signal.SIGTERM, None)
 

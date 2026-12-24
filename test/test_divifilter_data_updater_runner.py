@@ -1,6 +1,10 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
+from yfinance.exceptions import YFRateLimitError
+
+from divifilter_data_updater.drip_investing_scraper import ScrapeResult
+
 
 class BreakLoop(Exception):
     """Custom exception to break the infinite loop in init()."""
@@ -21,6 +25,10 @@ def _default_config(**overrides):
     return config
 
 
+def _scraped(*symbols, failed=(), not_found=()):
+    return ScrapeResult([{"Symbol": symbol, "Price": 150.0} for symbol in symbols], list(failed), list(not_found))
+
+
 @patch('divifilter_data_updater.divifilter_data_updater_runner.random_delay', side_effect=BreakLoop)
 @patch('divifilter_data_updater.divifilter_data_updater_runner.get_current_datetime_string', return_value="2026-02-16 12:00:00")
 @patch('divifilter_data_updater.divifilter_data_updater_runner.MysqlConnection')
@@ -34,9 +42,7 @@ class TestInit(unittest.TestCase):
             scrape_yahoo_finance=True, disable_yahoo_logs=True
         )
         scraper = mock_scraper_cls.return_value
-        scraper.scrape_all_data.return_value = [
-            {"Symbol": "AAPL", "Price": 150.0},
-        ]
+        scraper.scrape_all_data.return_value = _scraped("AAPL")
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -62,7 +68,7 @@ class TestInit(unittest.TestCase):
                               mock_mysql_cls, mock_datetime, mock_delay):
         mock_config.return_value = _default_config()
         scraper = mock_scraper_cls.return_value
-        scraper.scrape_all_data.return_value = []
+        scraper.scrape_all_data.return_value = _scraped()
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -113,7 +119,7 @@ class TestInit(unittest.TestCase):
             scrape_yahoo_finance=False
         )
         scraper = mock_scraper_cls.return_value
-        scraper.scrape_all_data.return_value = []
+        scraper.scrape_all_data.return_value = _scraped()
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -129,7 +135,7 @@ class TestInit(unittest.TestCase):
                                         mock_mysql_cls, mock_datetime, mock_delay):
         mock_config.return_value = _default_config(disable_yahoo_logs=True)
         scraper = mock_scraper_cls.return_value
-        scraper.scrape_all_data.return_value = []
+        scraper.scrape_all_data.return_value = _scraped()
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -144,7 +150,7 @@ class TestInit(unittest.TestCase):
                                                        mock_mysql_cls, mock_datetime, mock_delay):
         mock_config.return_value = _default_config(disable_yahoo_logs=False)
         scraper = mock_scraper_cls.return_value
-        scraper.scrape_all_data.return_value = []
+        scraper.scrape_all_data.return_value = _scraped()
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -179,7 +185,7 @@ class TestInit(unittest.TestCase):
         mock_config.return_value = _default_config()
         scraper = mock_scraper_cls.return_value
         scraper.get_dataset_version.return_value = "2026-06-25 03:09:53"
-        scraper.scrape_all_data.return_value = [{"Symbol": "AAPL", "Price": 150.0}]
+        scraper.scrape_all_data.return_value = _scraped("AAPL")
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -199,7 +205,7 @@ class TestInit(unittest.TestCase):
         mock_config.return_value = _default_config()
         scraper = mock_scraper_cls.return_value
         scraper.get_dataset_version.return_value = None
-        scraper.scrape_all_data.return_value = [{"Symbol": "AAPL", "Price": 150.0}]
+        scraper.scrape_all_data.return_value = _scraped("AAPL")
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -217,10 +223,7 @@ class TestInit(unittest.TestCase):
         mock_config.return_value = _default_config(scrape_min_expected_tickers=5)
         scraper = mock_scraper_cls.return_value
         scraper.get_dataset_version.return_value = "2026-06-25 03:09:53"
-        scraper.scrape_all_data.return_value = [
-            {"Symbol": "AAPL", "Price": 150.0},
-            {"Symbol": "MSFT", "Price": 300.0},
-        ]
+        scraper.scrape_all_data.return_value = _scraped("AAPL", "MSFT")
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -239,10 +242,7 @@ class TestInit(unittest.TestCase):
         mock_config.return_value = _default_config(scrape_min_expected_tickers=2)
         scraper = mock_scraper_cls.return_value
         scraper.get_dataset_version.return_value = "2026-06-25 03:09:53"
-        scraper.scrape_all_data.return_value = [
-            {"Symbol": "AAPL", "Price": 150.0},
-            {"Symbol": "MSFT", "Price": 300.0},
-        ]
+        scraper.scrape_all_data.return_value = _scraped("AAPL", "MSFT")
         mysql = mock_mysql_cls.return_value
         mysql.__enter__ = MagicMock(return_value=mysql)
         mysql.__exit__ = MagicMock(return_value=False)
@@ -253,6 +253,78 @@ class TestInit(unittest.TestCase):
             init()
 
         mysql.update_data_table_from_data_frame.assert_called_once()
+
+    def _run_with_new_version(self, mock_config, mock_scraper_cls, mock_mysql_cls, scrape_result):
+        mock_config.return_value = _default_config()
+        scraper = mock_scraper_cls.return_value
+        scraper.get_dataset_version.return_value = "v2"
+        scraper.scrape_all_data.side_effect = [scrape_result]
+        mysql = mock_mysql_cls.return_value
+        mysql.__enter__ = MagicMock(return_value=mysql)
+        mysql.__exit__ = MagicMock(return_value=False)
+        mysql.check_db_update_dates.return_value = {"drip_updated_gmt": "v1"}
+
+        with self.assertRaises(BreakLoop):
+            from divifilter_data_updater.divifilter_data_updater_runner import init
+            init()
+        return mysql
+
+    def test_incomplete_ticker_list_changes_nothing(self, mock_config, mock_scraper_cls,
+                                                    mock_mysql_cls, mock_datetime, mock_delay):
+        mysql = self._run_with_new_version(mock_config, mock_scraper_cls, mock_mysql_cls, Exception("page 3 failed"))
+        mysql.update_data_table_from_data_frame.assert_not_called()
+        mysql.update_metadata_table.assert_not_called()
+
+    def test_failed_stocks_are_kept_and_version_is_not_stored(self, mock_config, mock_scraper_cls,
+                                                              mock_mysql_cls, mock_datetime, mock_delay):
+        mysql = self._run_with_new_version(mock_config, mock_scraper_cls, mock_mysql_cls,
+                                           _scraped("AAPL", failed=["MSFT"], not_found=["GONE"]))
+        self.assertEqual(mysql.update_data_table_from_data_frame.call_args.kwargs, {"keep_symbols": ["MSFT", "GONE"]})
+        mysql.update_metadata_table.assert_called_once_with({"radar_file": "2026-02-16 12:00:00"})
+
+    def test_stocks_without_a_page_are_kept_but_not_retried(self, mock_config, mock_scraper_cls,
+                                                            mock_mysql_cls, mock_datetime, mock_delay):
+        mysql = self._run_with_new_version(mock_config, mock_scraper_cls, mock_mysql_cls,
+                                           _scraped("AAPL", not_found=["GONE"]))
+        self.assertEqual(mysql.update_data_table_from_data_frame.call_args.kwargs, {"keep_symbols": ["GONE"]})
+        mysql.update_metadata_table.assert_any_call({"drip_updated_gmt": "v2"})
+
+    def test_yahoo_time_is_stored_after_the_data(self, mock_config, mock_scraper_cls,
+                                                 mock_mysql_cls, mock_datetime, mock_delay):
+        mock_config.return_value = _default_config(scrape_yahoo_finance=True)
+        mock_scraper_cls.return_value.scrape_all_data.return_value = _scraped()
+        mysql = mock_mysql_cls.return_value
+        mysql.__enter__ = MagicMock(return_value=mysql)
+        mysql.__exit__ = MagicMock(return_value=False)
+
+        with patch('divifilter_data_updater.divifilter_data_updater_runner.get_yahoo_finance_data_for_tickers_list'):
+            with self.assertRaises(BreakLoop):
+                from divifilter_data_updater.divifilter_data_updater_runner import init
+                init()
+
+        writes = [c[0] for c in mysql.method_calls if c[0] in ("update_data_table", "update_metadata_table")]
+        self.assertEqual(writes, ["update_data_table", "update_metadata_table"])
+        mysql.update_metadata_table.assert_called_once_with({"yahoo_finance": "2026-02-16 12:00:00"})
+
+    def test_yahoo_failure_waits_for_the_next_cycle(self, mock_config, mock_scraper_cls,
+                                                    mock_mysql_cls, mock_datetime, mock_delay):
+        mock_config.return_value = _default_config(scrape_yahoo_finance=True)
+        mock_scraper_cls.return_value.scrape_all_data.return_value = _scraped()
+        mysql = mock_mysql_cls.return_value
+        mysql.__enter__ = MagicMock(return_value=mysql)
+        mysql.__exit__ = MagicMock(return_value=False)
+        mock_delay.side_effect = [None, BreakLoop]
+
+        with patch('divifilter_data_updater.divifilter_data_updater_runner.get_yahoo_finance_data_for_tickers_list',
+                   side_effect=[YFRateLimitError(), ("now", {})]) as mock_yahoo:
+            with self.assertRaises(BreakLoop):
+                from divifilter_data_updater.divifilter_data_updater_runner import init
+                init()
+
+        # the first cycle recorded nothing, the second one succeeded
+        self.assertEqual(mock_yahoo.call_count, 2)
+        mysql.update_data_table.assert_called_once_with(("now", {}))
+        mysql.update_metadata_table.assert_called_once_with({"yahoo_finance": "2026-02-16 12:00:00"})
 
 
 if __name__ == '__main__':

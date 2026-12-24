@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Float, text, select, inspect
+from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Float, text, select, inspect, bindparam
 from datetime import datetime
 import pandas as pd
 import math
@@ -39,7 +39,13 @@ class MysqlConnection:
         self.close()
         return False
 
-    def update_data_table_from_data_frame(self, data_table_to_update: pd.DataFrame):
+    def update_data_table_from_data_frame(self, data_table_to_update: pd.DataFrame, keep_symbols=()):
+        """
+        Make 'dividend_data_table' hold exactly the stocks of the given data frame.
+
+        :param data_table_to_update: the scraped stocks
+        :param keep_symbols: stocks missing from the data frame whose existing rows, if any, must not be removed
+        """
         dtype_map = {
             'Symbol': String(32),
             'No Years': Integer,
@@ -82,15 +88,29 @@ class MysqlConnection:
                 # First run: rename (nothing reading yet)
                 conn.execute(text(f"RENAME TABLE {staging_table} TO dividend_data_table"))
             else:
-                self._merge_staging_into_main(conn, staging_table)
+                self._merge_staging_into_main(conn, staging_table, keep_symbols)
             conn.commit()
 
-    def _merge_staging_into_main(self, conn, staging_table):
+    def _merge_staging_into_main(self, conn, staging_table, keep_symbols=()):
         """
         Merge the freshly-built staging table into the existing main table:
-        upsert rows, drop rows no longer present, and add any new columns first.
+        upsert rows, drop rows no longer present (except keep_symbols), and add
+        any new columns first.
         Handles the legacy case of a main table created without a primary key.
         """
+        staging_cols = [col['name'] for col in inspect(self.engine).get_columns(staging_table)]
+        main_cols = {col['name'] for col in inspect(self.engine).get_columns("dividend_data_table")}
+
+        # Carry the rows to keep over to staging, so that nothing below removes them.
+        # IGNORE because a legacy main table can hold the same symbol more than once.
+        if keep_symbols:
+            shared_cols = ", ".join(f"`{c}`" for c in staging_cols if c in main_cols)
+            conn.execute(
+                text(f"INSERT IGNORE INTO `{staging_table}` ({shared_cols}) "
+                     f"SELECT {shared_cols} FROM `dividend_data_table` WHERE Symbol IN :keep_symbols"
+                     ).bindparams(bindparam("keep_symbols", expanding=True)),
+                {"keep_symbols": list(keep_symbols)})
+
         # Ensure main table has a primary key on Symbol (fix for tables created without one)
         result = conn.execute(text("SHOW KEYS FROM `dividend_data_table` WHERE Key_name = 'PRIMARY'"))
         if not result.fetchone():
@@ -98,9 +118,6 @@ class MysqlConnection:
             conn.execute(text("DROP TABLE `dividend_data_table`"))
             conn.execute(text(f"RENAME TABLE `{staging_table}` TO `dividend_data_table`"))
             return
-
-        staging_cols = [col['name'] for col in inspect(self.engine).get_columns(staging_table)]
-        main_cols = {col['name'] for col in inspect(self.engine).get_columns("dividend_data_table")}
 
         # Add any new columns to main (rare; ALTER is brief)
         for col in staging_cols:
