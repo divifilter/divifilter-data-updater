@@ -280,9 +280,7 @@ class MysqlConnection:
             Column('FV (P/E 10) %', String(32)),
             Column('Fair Value (Peter Lynch)', String(32)),
             Column('FV (Peter Lynch) %', String(32)),
-            Column('Current R', String(32)),
-            Column('TTR 1Y', String(32)),
-            Column('TTR 3Y', String(32))
+            Column('Current R', String(32))
         )
 
         if not inspect(self.conn).has_table("dividend_data_table"):

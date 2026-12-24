@@ -1,4 +1,8 @@
+import json
+import os
+import tempfile
 import unittest
+from unittest.mock import patch
 from divifilter_data_updater.configure import read_configurations
 
 
@@ -22,3 +26,16 @@ class TestReadConfigurations(unittest.TestCase):
         config = read_configurations(config_folder="tests/test_configs/default_values")
         self.assertEqual(config["dividend_radar_download_url"], "https://www.dripinvesting.org/stocks/")
 
+    def test_config_file_overrides_defaults(self):
+        with tempfile.TemporaryDirectory() as config_folder:
+            with open(os.path.join(config_folder, "config.json"), "w") as f:
+                json.dump({"scrape_max_workers": 9, "mysql_uri": "mysql://file/db", "scrape_yahoo_finance": False}, f)
+            config = read_configurations(config_folder=config_folder)
+            self.assertEqual(config["scrape_max_workers"], 9)
+            self.assertEqual(config["mysql_uri"], "mysql://file/db")
+            self.assertIs(config["scrape_yahoo_finance"], False)
+            self.assertEqual(config["max_random_delay_seconds"], 3600)
+
+            # environment variables win over the file
+            with patch.dict(os.environ, {"SCRAPE_MAX_WORKERS": "2"}):
+                self.assertEqual(read_configurations(config_folder=config_folder)["scrape_max_workers"], 2)

@@ -3,6 +3,7 @@ from unittest.mock import patch, MagicMock, call
 from datetime import datetime, timedelta
 import pandas as pd
 import math
+from sqlalchemy import Float
 from divifilter_data_updater.db_functions import MysqlConnection
 
 
@@ -381,24 +382,30 @@ class TestUpdateDataTable(unittest.TestCase):
         self.assertTrue(conn.conn.commit.called)
 
 
-@patch('divifilter_data_updater.db_functions.Table')
+@patch('divifilter_data_updater.db_functions.Table.create')
 @patch('divifilter_data_updater.db_functions.inspect')
 @patch('divifilter_data_updater.db_functions.create_engine')
 class TestCreateDividendDataTable(unittest.TestCase):
 
-    def test_creates_table_when_not_exists(self, mock_create_engine, mock_inspect, mock_table):
+    def test_creates_table_when_not_exists(self, mock_create_engine, mock_inspect, mock_create):
         conn = MysqlConnection("mysql://user:pass@host/db")
         mock_inspect.return_value.has_table.return_value = False
         conn.create_dividend_data_table()
         mock_inspect.return_value.has_table.assert_called_with("dividend_data_table")
-        mock_table.return_value.create.assert_called_once_with(conn.conn)
+        mock_create.assert_called_once_with(conn.conn)
 
-    def test_skips_creation_when_exists(self, mock_create_engine, mock_inspect, mock_table):
+        # The real table definition must be valid and hold the columns the rest of the code relies on
+        columns = conn.meta.tables["dividend_data_table"].columns
+        self.assertTrue(columns["Symbol"].primary_key)
+        for name in ("Price", "Low", "High", "P/BV", "Payout Ratio", "TTR 1Y", "TTR 3Y"):
+            self.assertIsInstance(columns[name].type, Float)
+
+    def test_skips_creation_when_exists(self, mock_create_engine, mock_inspect, mock_create):
         conn = MysqlConnection("mysql://user:pass@host/db")
         mock_inspect.return_value.has_table.return_value = True
         conn.create_dividend_data_table()
         mock_inspect.return_value.has_table.assert_called_with("dividend_data_table")
-        mock_table.return_value.create.assert_not_called()
+        mock_create.assert_not_called()
 
 
 @patch('divifilter_data_updater.db_functions.inspect')

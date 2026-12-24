@@ -45,6 +45,8 @@ class TestHelperFunctions(unittest.TestCase):
     def test_clean_numeric_value_invalid(self):
         self.assertIsNone(clean_numeric_value("abc"))
         self.assertIsNone(clean_numeric_value("1.2.3"))
+        self.assertIsNone(clean_numeric_value("M"))
+        self.assertIsNone(clean_numeric_value("$"))
 
     def test_clean_numeric_value_rounds_to_two_decimals(self):
         self.assertEqual(clean_numeric_value("123.456"), 123.46)
@@ -157,6 +159,14 @@ class TestRandomDelay(unittest.TestCase):
         random_delay(0)
         mock_randint.assert_called_once_with(0, 0)
         mock_sleep.assert_called_once_with(0)
+
+    @patch('divifilter_data_updater.helper_functions.time.sleep')
+    @patch('divifilter_data_updater.helper_functions.random.randint', return_value=5)
+    def test_stop_event_makes_the_delay_interruptible(self, mock_randint, mock_sleep):
+        stop_event = MagicMock()
+        random_delay(100, stop_event=stop_event)
+        stop_event.wait.assert_called_once_with(5)
+        mock_sleep.assert_not_called()
 
 
 if __name__ == '__main__':
