@@ -2,6 +2,7 @@ import unittest
 import logging
 from unittest.mock import patch, MagicMock
 from datetime import datetime
+from yfinance.exceptions import YFRateLimitError
 from divifilter_data_updater.yahoo_finance import (
     get_yahoo_finance_data_for_tickers_tuple,
     get_yahoo_finance_data_for_tickers_list,
@@ -139,9 +140,55 @@ class TestYahooFinance(unittest.TestCase):
         self.assertEqual(mock_tickers.call_count, 1)
         self.assertEqual(reply, {"NOPE": {}})
 
-    def test_disable_yahoo_logs(self):
-        # Test that disable_yahoo_logs doesn't raise an error
-        disable_yahoo_logs()
-        logger = logging.getLogger('yfinance')
-        self.assertTrue(logger.disabled)
+    @patch('retrying.time.sleep')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Ticker')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Tickers')
+    def test_gives_up_when_rate_limiting_never_ends(self, mock_tickers, mock_ticker, _mock_sleep):
+        mock_ticker.return_value.info = {}
+        mock_tickers.return_value.tickers = {'PG': MagicMock(info={})}
 
+        with self.assertRaises(YFRateLimitError):
+            get_yahoo_finance_data_for_tickers_tuple(("PG",))
+        self.assertEqual(mock_tickers.call_count, 10)
+
+    @patch('divifilter_data_updater.yahoo_finance.yf.Ticker')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Tickers')
+    def test_dotted_ticker_falls_back_to_yahoo_spellings(self, mock_tickers, mock_ticker):
+        # Yahoo spells BRK.B as BRK-B, and some other dotted tickers without any separator
+        for yahoo_spelling in ("BRK-B", "BRKB"):
+            with self.subTest(yahoo_spelling=yahoo_spelling):
+                mock_tickers.return_value.tickers = {'BRK.B': MagicMock(info={})}
+                mock_ticker.side_effect = lambda t: MagicMock(info={'currentPrice': 400.0} if t == yahoo_spelling else {})
+                _, reply = get_yahoo_finance_data_for_tickers_tuple(("BRK.B",))
+                self.assertEqual(reply, {"BRK.B": {"Price": 400.0}})
+
+    @patch('divifilter_data_updater.yahoo_finance.yf.Ticker')
+    @patch('divifilter_data_updater.yahoo_finance.yf.Tickers')
+    def test_failed_lookup_of_one_ticker_keeps_the_others(self, mock_tickers, mock_ticker):
+        mock_ticker.return_value.info = {'currentPrice': 200.0}  # canary is fine, so no retry
+        mock_tickers.return_value.tickers = {
+            'BAD': MagicMock(info=None),
+            'PG': MagicMock(info={'currentPrice': 150.0, 'fiftyTwoWeekLow': 1, 'fiftyTwoWeekHigh': 2,
+                                  'priceToBook': 3, 'payoutRatio': 0.5}),
+        }
+        _, reply = get_yahoo_finance_data_for_tickers_tuple(("BAD", "PG"))
+        self.assertEqual(reply["BAD"], {})
+        self.assertEqual(reply["PG"], {"Price": 150.0, "Low": 1.0, "High": 2.0, "P/BV": 3.0, "Payout Ratio": 50.0})
+        self.assertEqual(mock_tickers.call_count, 1)
+
+    @patch('divifilter_data_updater.yahoo_finance.yf.Tickers')
+    def test_unusable_payout_ratio_becomes_none(self, mock_tickers):
+        info = {'currentPrice': 150.0, 'fiftyTwoWeekLow': 1, 'fiftyTwoWeekHigh': 2, 'priceToBook': 3}
+        for payout_ratio in ("N/A", None, [0.5]):
+            with self.subTest(payout_ratio=payout_ratio):
+                mock_tickers.return_value.tickers = {'PG': MagicMock(info={**info, 'payoutRatio': payout_ratio})}
+                _, reply = get_yahoo_finance_data_for_tickers_tuple(("PG",))
+                self.assertIsNone(reply["PG"]["Payout Ratio"])
+
+    def test_disable_yahoo_logs(self):
+        logger = logging.getLogger('yfinance')
+        self.addCleanup(setattr, logger, 'disabled', logger.disabled)
+        self.addCleanup(setattr, logger, 'propagate', logger.propagate)
+        disable_yahoo_logs()
+        self.assertTrue(logger.disabled)
+        self.assertFalse(logger.propagate)

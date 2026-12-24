@@ -30,6 +30,24 @@ class TestHealth(unittest.TestCase):
             f.write("not-a-timestamp")
         self.assertFalse(is_healthy(path=self.path))
 
+    def test_empty_file_is_unhealthy(self):
+        with open(self.path, "w"):
+            pass
+        self.assertFalse(is_healthy(path=self.path))
+
+    def test_heartbeat_without_recorded_delay_uses_only_the_margin(self):
+        for age, healthy in ((500, True), (700, False)):
+            with self.subTest(age=age):
+                with open(self.path, "w") as f:
+                    f.write(str(time.time() - age))
+                self.assertEqual(is_healthy(path=self.path), healthy)
+
+    def test_path_comes_from_env_var(self):
+        with patch.dict(os.environ, {"HEALTHCHECK_FILE": self.path}):
+            write_heartbeat(max_delay_seconds=60)
+            self.assertTrue(os.path.exists(self.path))
+            self.assertTrue(is_healthy())
+
     def test_stale_heartbeat_is_unhealthy(self):
         # heartbeat far older than max_delay (60s) + margin (600s)
         stale = time.time() - 5000

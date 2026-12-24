@@ -16,6 +16,9 @@ python -m unittest
 coverage run -m unittest
 coverage report
 
+# Also run the integration tests against a real MySQL (drops tables, so only use a throwaway database)
+TEST_MYSQL_URI=mysql://root@127.0.0.1:3306/divifilter_test python -m unittest
+
 # Run a single test file
 python -m unittest test.test_drip_investing_scraper
 
@@ -52,4 +55,4 @@ python update_divifilter_data.py
 
 ## CI/CD
 
-Push to `main` triggers: lint → test (Python 3.12-3.15) → Docker build (amd64/arm64) → push to DockerHub → deploy to Northflank. PRs only run lint + tests.
+Push to `main` triggers: lint → test (Python 3.12-3.15) → Docker build (amd64/arm64) → push to DockerHub → deploy to Northflank. PRs only run lint + tests. CI fails below 100% line and branch coverage (`.coveragerc`), runs the integration tests against a MySQL service, and runs the tests inside the Docker image.
