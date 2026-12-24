@@ -22,7 +22,7 @@ multitasking==0.0.13
 numpy==2.5.5
 openpyxl==3.1.5
 pandas==3.1.2
-parse_it==2026.12.24.14.59
+parse_it==2026.12.24.15.35
 peewee==4.5.4
 platformdirs==4.16.0
 propcache==0.5.4
