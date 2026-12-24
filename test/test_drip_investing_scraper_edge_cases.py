@@ -62,17 +62,20 @@ class TestGetTickersPagination(unittest.TestCase):
         mock_session.return_value.get.side_effect = [_response("<html>maintenance</html>")]
         self.assertEqual(self._symbols(), [])
 
-    def test_first_page_failure_finds_nothing(self, mock_session):
-        for failure in ([_response(status_code=500)], Exception("network down")):
-            with self.subTest(failure=failure):
-                mock_session.return_value.get.side_effect = failure
-                self.assertEqual(self._symbols(), [])
+    def test_failure_on_any_page_raises(self, mock_session):
+        for pages in ([], [_page(*(f"A{chr(ord('A') + number)}" for number in range(26)))]):
+            for failure, message in ((_response(status_code=500), "HTTP 500"), (Exception("network down"), "network down")):
+                with self.subTest(pages=len(pages), failure=message):
+                    mock_session.return_value.get.side_effect = pages + [failure]
+                    with self.assertRaisesRegex(Exception, message):
+                        self._symbols()
 
-    def test_never_ending_pagination_stops_at_the_safety_limit(self, mock_session):
+    def test_never_ending_pagination_fails_at_the_safety_limit(self, mock_session):
         pages = [_page(f"A{chr(ord('A') + number)}") for number in range(25)]
         get = mock_session.return_value.get
         get.side_effect = pages
-        self.assertEqual(len(self._symbols()), 20)
+        with self.assertRaisesRegex(RuntimeError, "safety limit"):
+            self._symbols()
         self.assertEqual(get.call_count, 20)
 
     def test_only_ticker_links_are_collected(self, mock_session):
@@ -104,11 +107,13 @@ class TestGetStockDataEdgeCases(unittest.TestCase):
         mock_session.return_value.get.side_effect = [response]
         return DripInvestingScraper().get_stock_data({"symbol": "JNJ", "url": "http://test/jnj"})
 
-    def test_non_200_returns_none(self, mock_session):
-        self.assertIsNone(self._scrape(mock_session, _response(status_code=503)))
+    def test_missing_page_returns_none(self, mock_session):
+        self.assertIsNone(self._scrape(mock_session, _response(status_code=404)))
 
-    def test_fetch_error_returns_none(self, mock_session):
-        self.assertIsNone(self._scrape(mock_session, Exception("network down")))
+    def test_failures_raise(self, mock_session):
+        for response, message in ((_response(status_code=503), "503"), (Exception("network down"), "network down")):
+            with self.subTest(message=message), self.assertRaisesRegex(Exception, message):
+                self._scrape(mock_session, response)
 
     def test_labels_are_mapped_to_db_columns(self, mock_session):
         data = self._scrape(mock_session, _response(_rows(

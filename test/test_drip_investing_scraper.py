@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch, MagicMock
-from divifilter_data_updater.drip_investing_scraper import DripInvestingScraper
+from divifilter_data_updater.drip_investing_scraper import DripInvestingScraper, ScrapeResult
 from divifilter_data_updater.helper_functions import clean_numeric_value
 
 
@@ -156,7 +156,8 @@ class TestScrapeAllData(unittest.TestCase):
                  {"Symbol": "MSFT", "Price": 300.0},
              ]):
             result = scraper.scrape_all_data()
-            self.assertEqual(len(result), 2)
+            self.assertEqual([stock["Symbol"] for stock in result.stocks], ["AAPL", "MSFT"])
+            self.assertEqual((result.failed, result.not_found), ([], []))
 
     @patch('divifilter_data_updater.drip_investing_scraper.requests.Session')
     def test_some_failures(self, mock_session):
@@ -164,16 +165,21 @@ class TestScrapeAllData(unittest.TestCase):
         tickers = [
             {"symbol": "AAPL", "url": "http://example.com/aapl"},
             {"symbol": "BAD", "url": "http://example.com/bad"},
+            {"symbol": "GONE", "url": "http://example.com/gone"},
             {"symbol": "MSFT", "url": "http://example.com/msft"},
         ]
+        outcomes = {"AAPL": {"Symbol": "AAPL"}, "BAD": Exception("network down"), "GONE": None, "MSFT": {"Symbol": "MSFT"}}
+
+        def get_stock_data(ticker_info):
+            outcome = outcomes[ticker_info["symbol"]]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
         with patch.object(scraper, 'get_tickers', return_value=tickers), \
-             patch.object(scraper, 'get_stock_data', side_effect=[
-                 {"Symbol": "AAPL", "Price": 150.0},
-                 None,
-                 {"Symbol": "MSFT", "Price": 300.0},
-             ]):
-            result = scraper.scrape_all_data()
-            self.assertEqual(len(result), 2)
+             patch.object(scraper, 'get_stock_data', side_effect=get_stock_data):
+            self.assertEqual(scraper.scrape_all_data(), ScrapeResult(
+                stocks=[{"Symbol": "AAPL"}, {"Symbol": "MSFT"}], failed=["BAD"], not_found=["GONE"]))
 
     @patch('divifilter_data_updater.drip_investing_scraper.requests.Session')
     def test_all_failures(self, mock_session):
@@ -183,17 +189,24 @@ class TestScrapeAllData(unittest.TestCase):
             {"symbol": "BAD2", "url": "http://example.com/bad2"},
         ]
         with patch.object(scraper, 'get_tickers', return_value=tickers), \
-             patch.object(scraper, 'get_stock_data', return_value=None):
-            result = scraper.scrape_all_data()
-            self.assertEqual(len(result), 0)
+             patch.object(scraper, 'get_stock_data', side_effect=Exception("network down")):
+            self.assertEqual(scraper.scrape_all_data(), ScrapeResult(stocks=[], failed=["BAD1", "BAD2"], not_found=[]))
+
+    @patch('divifilter_data_updater.drip_investing_scraper.requests.Session')
+    def test_incomplete_ticker_list_fails_the_scrape(self, mock_session):
+        scraper = DripInvestingScraper(max_workers=2)
+        with patch.object(scraper, 'get_tickers', side_effect=Exception("page 3 failed")), \
+             patch.object(scraper, 'get_stock_data') as mock_get_data:
+            with self.assertRaisesRegex(Exception, "page 3 failed"):
+                scraper.scrape_all_data()
+            mock_get_data.assert_not_called()
 
     @patch('divifilter_data_updater.drip_investing_scraper.requests.Session')
     def test_no_tickers(self, mock_session):
         scraper = DripInvestingScraper(max_workers=2)
         with patch.object(scraper, 'get_tickers', return_value=[]), \
              patch.object(scraper, 'get_stock_data') as mock_get_data:
-            result = scraper.scrape_all_data()
-            self.assertEqual(len(result), 0)
+            self.assertEqual(scraper.scrape_all_data(), ScrapeResult(stocks=[], failed=[], not_found=[]))
             mock_get_data.assert_not_called()
 
 

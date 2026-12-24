@@ -165,6 +165,24 @@ class TestUpdateDataTableFromDataFrame(unittest.TestCase):
         self.assertTrue(any("INSERT INTO" in s and "ON DUPLICATE KEY UPDATE" in s for s in sqls))
         self.assertTrue(any("DELETE" in s and "LEFT JOIN" in s for s in sqls))
         self.assertTrue(any("DROP TABLE" in s for s in sqls))
+        self.assertFalse(any("INSERT IGNORE" in s for s in sqls))
+
+    def test_rows_to_keep_are_copied_to_staging_before_the_merge(self, mock_create_engine, mock_inspect):
+        conn = MysqlConnection("mysql://user:pass@host/db")
+        conn.engine.dialect.has_table.return_value = True
+        staging_cols = [{'name': 'Symbol'}, {'name': 'Price'}, {'name': 'NewCol'}]
+        main_cols = [{'name': 'Symbol'}, {'name': 'Price'}, {'name': 'OldCol'}]
+        mock_inspect.return_value.get_columns.side_effect = [staging_cols, main_cols]
+
+        with patch.object(pd.DataFrame, 'to_sql'):
+            conn.update_data_table_from_data_frame(pd.DataFrame({"Symbol": ["AAPL"]}), keep_symbols=["MSFT"])
+
+        calls = conn.engine.connect.return_value.__enter__.return_value.execute.call_args_list
+        sqls = [str(c.args[0]) for c in calls]
+        copy = next(i for i, s in enumerate(sqls) if "INSERT IGNORE INTO `dividend_data_table_staging`" in s)
+        self.assertIn("(`Symbol`, `Price`) SELECT `Symbol`, `Price` FROM", sqls[copy])
+        self.assertEqual(calls[copy].args[1], {"keep_symbols": ["MSFT"]})
+        self.assertLess(copy, next(i for i, s in enumerate(sqls) if "DELETE" in s))
 
     def test_staging_table_gets_primary_key(self, mock_create_engine, mock_inspect):
         """ALTER TABLE staging ADD PRIMARY KEY (Symbol) runs on every call."""

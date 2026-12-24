@@ -109,13 +109,13 @@ def init():
                 else:
                     logger.info("Starting scrape from DripInvesting.org...")
                     # Scrape data
-                    scraped_data_list = scraper.scrape_all_data()
-                    scraped_count = len(scraped_data_list)
+                    scrape_result = scraper.scrape_all_data()
+                    scraped_count = len(scrape_result.stocks)
                     min_expected = configuration["scrape_min_expected_tickers"]
 
                     if scraped_count >= min_expected:
                         # Convert list to dict format expected by helper functions (ticker -> data)
-                        radar_dict = {item['Symbol']: item for item in scraped_data_list}
+                        radar_dict = {item['Symbol']: item for item in scrape_result.stocks}
 
                         # Filter columns if needed (scraper already selects relevant data, but we can ensure cleanup)
                         unneeded_columns = ["FV", "None", None, "Ex-Date", "Pay-Date", "Website", "EPS 1Y"]
@@ -125,12 +125,19 @@ def init():
                         # Null any obviously-bad values before they reach the DB
                         validate_radar_data(radar_dict_filtered)
 
-                        # Convert to dataframe and update DB
-                        mysql_connection.update_data_table_from_data_frame(radar_dict_to_table(radar_dict_filtered))
+                        # Convert to dataframe and update DB. Stocks that are still listed but
+                        # couldn't be scraped keep the row they already have.
+                        mysql_connection.update_data_table_from_data_frame(
+                            radar_dict_to_table(radar_dict_filtered),
+                            keep_symbols=scrape_result.failed + scrape_result.not_found)
 
-                        # Update metadata, including the dataset version we just scraped
+                        # Update metadata. The dataset version is only stored once nothing is left
+                        # to retry, otherwise the next cycles would skip the failed stocks.
                         mysql_connection.update_metadata_table({"radar_file": get_current_datetime_string()})
-                        if current_version is not None:
+                        if scrape_result.failed:
+                            logger.warning("%s stocks failed to scrape, will scrape again next cycle.",
+                                           len(scrape_result.failed))
+                        elif current_version is not None:
                             mysql_connection.update_metadata_table({"drip_updated_gmt": current_version})
                         logger.info("Database updated successfully (%s stocks).", scraped_count)
                     elif scraped_count > 0:
@@ -151,10 +158,13 @@ def init():
             # record when that enrichment ran, so it stays current even on days the
             # DripInvesting.org scrape is skipped.
             if configuration["scrape_yahoo_finance"] is True:
-                tickers_list = mysql_connection.get_tickers_from_db()
-                mysql_connection.update_metadata_table({"yahoo_finance": get_current_datetime_string()})
-                yahoo_data = get_yahoo_finance_data_for_tickers_list(tickers_list)
-                mysql_connection.update_data_table(yahoo_data)
+                try:
+                    tickers_list = mysql_connection.get_tickers_from_db()
+                    yahoo_data = get_yahoo_finance_data_for_tickers_list(tickers_list)
+                    mysql_connection.update_data_table(yahoo_data)
+                    mysql_connection.update_metadata_table({"yahoo_finance": get_current_datetime_string()})
+                except Exception as e:
+                    logger.exception("Error during Yahoo Finance update, will retry next cycle: %s", e)
 
         # add a random delay between runs, if zero there will be none
         random_delay(configuration["max_random_delay_seconds"], stop_event=_stop_event)

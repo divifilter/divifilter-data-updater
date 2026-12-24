@@ -7,7 +7,19 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 import logging
+from typing import NamedTuple
 from divifilter_data_updater.helper_functions import clean_numeric_value
+
+
+class ScrapeResult(NamedTuple):
+    """
+    What a scrape found for the stocks listed on DripInvesting.org. Every listed stock is in exactly one of the fields,
+    so a stock in none of them is no longer listed.
+    """
+    stocks: list  # the scraped data, one dict per stock
+    failed: list  # symbols whose page couldn't be read this time, scraping them again may work
+    not_found: list  # symbols whose page doesn't exist (404), scraping them again won't help
+
 
 class DripInvestingScraper:
     BASE_URL = "https://www.dripinvesting.org"
@@ -67,6 +79,8 @@ class DripInvestingScraper:
         """
         Scrapes the main stocks page and all pagination pages to find all ticker URLs.
         Returns a list of dictionaries: [{'symbol': 'JNJ', 'url': '...'}]
+
+        Raises if the list can't be read to its end, as a partial list looks just like stocks having been delisted.
         """
         all_tickers = []
         seen_symbols = set()
@@ -129,12 +143,11 @@ class DripInvestingScraper:
                 
                 # Safety limit to prevent infinite loops (user said 7 pages, but we'll go up to 20)
                 if page > 20:
-                    self.logger.warning("Reached safety limit of 20 pages")
-                    break
+                    raise RuntimeError("Reached safety limit of 20 pages before the end of the ticker list")
                     
             except Exception as e:
-                self.logger.error(f"Error fetching page {page}: {e}")
-                break
+                self.logger.error(f"Error fetching tickers, stopped at page {page}: {e}")
+                raise
         
         self.logger.info(f"Found {len(all_tickers)} unique tickers across {page-1} pages.")
         return all_tickers
@@ -144,15 +157,18 @@ class DripInvestingScraper:
     def get_stock_data(self, stock_info):
         """
         Fetches and parses data for a single stock.
+        Returns None if the stock has no page (404), raises on any other failure.
         """
         symbol = stock_info["symbol"]
         url = stock_info["url"]
         
         try:
             response = self._get_session().get(url, timeout=30)
-            if response.status_code != 200:
-                self.logger.warning(f"Failed to fetch data for {symbol}: {response.status_code}")
+            if response.status_code == 404:
+                self.logger.warning(f"No page found for {symbol} (404)")
                 return None
+            if response.status_code != 200:
+                raise RuntimeError(f"unexpected status code {response.status_code}")
                 
             soup = BeautifulSoup(response.content, 'html.parser')
             data = {"Symbol": symbol}
@@ -234,32 +250,35 @@ class DripInvestingScraper:
 
         except Exception as e:
             self.logger.error(f"Error processing {symbol}: {e}")
-            return None
+            raise
 
 
     def scrape_all_data(self):
         """
-        Main method to orchestrate scraping.
+        Main method to orchestrate scraping. Returns a ScrapeResult, raises if the list of tickers is incomplete.
         """
         tickers = self.get_tickers()
-        all_data = []
+        result = ScrapeResult(stocks=[], failed=[], not_found=[])
         
         self.logger.info(f"Starting scrape for {len(tickers)} stocks with {self.max_workers} threads...")
         
-        failed_tickers = []
         with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            results = list(executor.map(self.get_stock_data, tickers))
+            futures = [executor.submit(self.get_stock_data, ticker_info) for ticker_info in tickers]
 
-            for ticker_info, res in zip(tickers, results):
-                if res is not None:
-                    all_data.append(res)
-                else:
-                    failed_tickers.append(ticker_info['symbol'])
+        for ticker_info, future in zip(tickers, futures):
+            if future.exception() is not None:
+                result.failed.append(ticker_info['symbol'])
+            elif future.result() is None:
+                result.not_found.append(ticker_info['symbol'])
+            else:
+                result.stocks.append(future.result())
 
-        if failed_tickers:
-            self.logger.warning(f"Failed to scrape {len(failed_tickers)} tickers: {failed_tickers}")
-        self.logger.info(f"Scraping complete. Collected data for {len(all_data)}/{len(tickers)} stocks.")
-        return all_data
+        if result.failed:
+            self.logger.warning(f"Failed to scrape {len(result.failed)} tickers: {result.failed}")
+        if result.not_found:
+            self.logger.warning(f"No page found for {len(result.not_found)} listed tickers: {result.not_found}")
+        self.logger.info(f"Scraping complete. Collected data for {len(result.stocks)}/{len(tickers)} stocks.")
+        return result
 
 if __name__ == "__main__":
     # Simple test run

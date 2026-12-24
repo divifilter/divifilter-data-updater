@@ -53,6 +53,8 @@ python update_divifilter_data.py
 - The scraper maps site-specific labels to canonical column names (e.g., "High (52W)" → "High", "Fair Value (Blended)" → "Fair Value"). Unmapped labels pass through via the `else` clause.
 - Tests mock `requests.Session` at the module level (`@patch('divifilter_data_updater.drip_investing_scraper.requests.Session')`).
 
+- An incomplete scrape must never remove stocks: `get_tickers()` raises unless it read the list to its end, and `scrape_all_data()` returns a `ScrapeResult` whose `failed`/`not_found` symbols are passed as `keep_symbols` so their rows survive the merge. `drip_updated_gmt` is only stored when nothing `failed`, so the next cycle scrapes again.
+
 ## CI/CD
 
 Push to `main` triggers: lint → test (Python 3.12-3.15) → Docker build (amd64/arm64) → push to DockerHub → deploy to Northflank. PRs only run lint + tests. CI fails below 100% line and branch coverage (`.coveragerc`), runs the integration tests against a MySQL service, and runs the tests inside the Docker image.
