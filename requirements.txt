@@ -7,7 +7,7 @@ certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
 configobj==5.0.9
-coverage==7.18.0
+coverage==7.18.1
 cssselect==1.6.0
 curl_cffi==0.17.1
 dpath==2.2.0
@@ -22,8 +22,8 @@ multitasking==0.0.13
 numpy==2.5.5
 openpyxl==3.1.5
 pandas==3.1.2
-parse_it==2026.12.24.15.53
-peewee==4.5.4
+parse_it==2026.12.28.7.19
+peewee==4.5.5
 platformdirs==4.16.0
 propcache==0.5.4
 protobuf==7.37.1
@@ -31,7 +31,7 @@ pycparser==3.12
 pyhcl==0.4.5
 PyMySQL==1.2.4
 python-dateutil==4.0.0
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 pytz==2026.6
 PyYAML==6.0.5
 requests==2.34.2
