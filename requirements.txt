@@ -19,7 +19,7 @@ idna==3.22
 lxml==6.2.1
 multidict==7.3.0
 multitasking==0.0.13
-numpy==2.5.5
+numpy==2.6.0
 openpyxl==3.1.5
 pandas==3.1.2
 parse_it==2026.12.28.7.19
